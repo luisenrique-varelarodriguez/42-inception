@@ -1,0 +1,34 @@
+#!/bin/bash
+set -e
+
+domain=$1
+cert_dir=$2
+cert="$cert_dir/sscert.crt"
+key="$cert_dir/sskey.key"
+
+case "$domain" in
+    ""|*[!a-zA-Z0-9.-]*)
+        echo "Set DOMAIN_NAME to a DNS hostname in srcs/.env." >&2
+        exit 1
+        ;;
+esac
+
+if [ -f "$cert" ] && [ -f "$key" ] && \
+    openssl x509 -in "$cert" -noout -checkend 0 >/dev/null 2>&1 && \
+    openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null | \
+        tr ',' '\n' | sed 's/^[[:space:]]*//' | grep -Fxq "DNS:$domain"; then
+    exit 0
+fi
+
+mkdir -p "$cert_dir"
+temporary_dir=$(mktemp -d "$cert_dir/.tmp.XXXXXXXX")
+trap 'rm -f "$temporary_dir/sskey.key" "$temporary_dir/sscert.crt"; rmdir "$temporary_dir"' EXIT
+
+echo "Generating self-signed certificate for $domain..."
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+    -keyout "$temporary_dir/sskey.key" \
+    -out "$temporary_dir/sscert.crt" \
+    -subj "/CN=$domain" \
+    -addext "subjectAltName=DNS:$domain,DNS:www.$domain"
+mv "$temporary_dir/sskey.key" "$key"
+mv "$temporary_dir/sscert.crt" "$cert"

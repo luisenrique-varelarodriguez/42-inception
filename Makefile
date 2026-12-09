@@ -3,24 +3,23 @@
 # ==============================================
 
 COMPOSE_FILE = ./srcs/docker-compose.yml
+COMPOSE = docker compose -f "$(COMPOSE_FILE)"
 DATA_DIR = $(HOME)/data
 SSL_DIR = ./srcs/ssl
 
-.PHONY: all up down stop restart clean fclean destroy logs ps
+.PHONY: all up cert down stop restart clean fclean destroy logs ps
 
 all: up
 
-up:
+up: cert
 	@mkdir -p $(DATA_DIR)/mariadb $(DATA_DIR)/wordpress $(DATA_DIR)/portainer
-	@mkdir -p $(SSL_DIR)
-	@if [ ! -f $(SSL_DIR)/sscert.crt ] || [ ! -f $(SSL_DIR)/sskey.key ]; then \
-		echo "Generating self-signed SSL certificate..."; \
-		openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-			-keyout $(SSL_DIR)/sskey.key \
-			-out $(SSL_DIR)/sscert.crt \
-			-subj "/C=ES/ST=Madrid/L=Madrid/CN=$${DOMAIN_NAME:-localhost}"; \
-	fi
-	@docker compose -f $(COMPOSE_FILE) up -d --build
+	@$(COMPOSE) up -d --build
+
+cert:
+	@set -e; \
+		compose_env="$$( $(COMPOSE) config --environment )"; \
+		domain="$$(printf '%s\n' "$$compose_env" | sed -n 's/^DOMAIN_NAME=//p')"; \
+		bash ./srcs/requirements/nginx/tools/generate-certificate.sh "$$domain" "$(SSL_DIR)"
 
 down:
 	@docker compose -f $(COMPOSE_FILE) down

@@ -70,7 +70,7 @@ services:
       - inception
     volumes:
       - wordpress:/var/www/html:ro
-      - ./ssl:/etc/ssl/nginx
+      - ./ssl:/etc/ssl/nginx:ro
     environment:
       - DOMAIN_NAME=${DOMAIN_NAME}
     restart: unless-stopped
