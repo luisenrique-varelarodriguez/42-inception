@@ -13,7 +13,7 @@ This project creates a small infrastructure using Docker Compose with the follow
 ### Mandatory Services
 
 - **NGINX** - Web server with TLSv1.2/TLSv1.3 support
-- **WordPress** - CMS with PHP-FPM 7.4
+- **WordPress** - CMS with PHP-FPM 8.2
 - **MariaDB** - Database server
 
 ### Bonus Services
@@ -26,7 +26,7 @@ This project creates a small infrastructure using Docker Compose with the follow
 **Additional Feature:**
 - **Docker Secrets** - Secure credential management system
 
-Each service runs in its own container built from custom Dockerfiles using Debian Bullseye.
+Each service runs in its own container built from custom Dockerfiles using Debian 12 Bookworm.
 
 ## 🚀 Quick Start
 

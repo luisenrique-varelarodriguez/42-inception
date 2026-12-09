@@ -1,4 +1,4 @@
-FROM debian:bullseye-slim
+FROM debian:bookworm-slim
 
 # Install PHP and necessary extensions
 RUN apt-get update && \

@@ -285,7 +285,7 @@ make
 mariadb (starts first)
   └── healthcheck: mysqladmin ping
        └── wordpress (starts when MariaDB is healthy)
-            └── healthcheck: pidof php-fpm7.4
+            └── healthcheck: pidof php-fpm8.2
                  └── nginx (starts when WordPress is healthy)
                       └── healthcheck: curl https://localhost
 ```
@@ -362,7 +362,7 @@ mariadb:3306 (MySQL protocol)
 - ✅ Base image with version tag (no `latest`)
 - ✅ Multi-line RUN with `&&` for layer optimization
 - ✅ Cleanup in same layer (`apt-get clean`, `rm -rf /var/lib/apt/lists/*`)
-- ✅ Minimal base images (`debian:bullseye-slim`)
+- ✅ Minimal base images (`debian:bookworm-slim`)
 - ✅ No passwords in Dockerfile (use ENV vars)
 - ✅ ENTRYPOINT for initialization scripts
 - ✅ EXPOSE for documentation
@@ -406,7 +406,7 @@ docker exec nginx nginx -s reload
 
 ```bash
 # Check PHP-FPM process
-docker exec wordpress pidof php-fpm7.4
+docker exec wordpress pidof php-fpm8.2
 
 # Test PHP
 docker exec wordpress php -v
@@ -505,7 +505,7 @@ start_period: 30s
 
 **WordPress:**
 ```bash
-test: ["CMD-SHELL", "pidof php-fpm7.4 || exit 1"]
+test: ["CMD-SHELL", "pidof php-fpm8.2 || exit 1"]
 interval: 10s
 timeout: 5s
 retries: 5
@@ -607,7 +607,7 @@ make ps
 
 - ✅ All services in separate containers
 - ✅ Custom Dockerfiles (no pre-built images)
-- ✅ Debian bullseye-slim base (penultimate stable)
+- ✅ Debian bookworm-slim base (penultimate stable)
 - ✅ No `latest` tags
 - ✅ No passwords in Dockerfiles
 - ✅ Environment variables in `.env`
@@ -630,7 +630,7 @@ make ps
 ### 1. Adminer - Database Management
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - Single PHP file downloaded from adminer.org
 - PHP built-in server (no Apache/NGINX needed)
 - Port 8080 exposed
@@ -647,7 +647,7 @@ make ps
 ### 2. Redis Cache - Object Cache
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - Redis server package
 - Port 6379 (internal only, not exposed)
 - WordPress plugin: redis-cache
@@ -714,7 +714,7 @@ fi
 ### 4. Portainer - Docker Management Interface
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - Portainer CE binary downloaded from GitHub
 - Ports: 9443 (HTTPS), 8000 (edge agent)
 - Mounts Docker socket for container management
@@ -756,7 +756,7 @@ volumes:
 ### 5. FTP Server - File Transfer
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - vsftpd (Very Secure FTP Daemon)
 - Ports: 21 (control), 21100-21110 (passive data)
 - Mounts WordPress volume
