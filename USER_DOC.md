@@ -59,10 +59,8 @@ The infrastructure provides mandatory and bonus services:
 - **Purpose:** Secure credential management
 - **Location:** `/run/secrets/` in containers
 - **Features:**
-  - Encrypted password storage
-  - Not visible in docker inspect
-  - Restricted file permissions
-  - Better security than environment variables
+  - Read-only files mounted into the services that need them
+  - Credentials stored outside the container environment
 
 ### 7. Portainer
 - **Purpose:** Docker management interface
@@ -86,38 +84,10 @@ The infrastructure provides mandatory and bonus services:
 
 ### First-Time Setup
 
-1. **Configure your domain:**
-   ```bash
-   sudo vim /etc/hosts
-   ```
-   Add this line (replace `lvarela` with your 42 login):
-   ```
-   127.0.0.1 lvarela.42.fr
-   ```
-
-2. **Configure environment variables:**
-   ```bash
-   vim srcs/.env
-   ```
-   Update at least:
-   - `DOMAIN_NAME` (your-login.42.fr)
-   - `LOGIN` (your 42 login)
-   - All passwords (use strong passwords)
-   - `WP_ADMIN_USER` (cannot be "admin" or "administrator")
-
-3. **Start all services:**
-   ```bash
-   make
-   ```
-   Or:
-   ```bash
-   docker compose -f srcs/docker-compose.yml up -d --build
-   ```
-
-4. **Wait for services to initialize:**
-   - First startup takes 30-60 seconds
-   - Health checks ensure proper startup order
-   - Check status: `make ps` or `docker compose -f srcs/docker-compose.yml ps`
+1. Copy `srcs/.env.example` to `srcs/.env` and set your domain, 42 login, and author email. Create the files under `srcs/.secrets/` using the [README setup commands](README.md#installation).
+2. Map `DOMAIN_NAME` to the Docker host's IP address in `/etc/hosts` on the machine that will open the site. Use `127.0.0.1` if you browse from the same machine that runs Docker.
+3. Run `make` from the repository root to create the data directories and HTTPS certificate, then build and start the services.
+4. Run `make ps` to check the services. The first build and initialization can take several minutes.
 
 ## 🛑 Stopping the Project
 
@@ -156,62 +126,31 @@ Access the administration interface at:
 https://lvarela.42.fr/wp-admin
 ```
 
-Log in with the credentials you set in `.env`:
-- **Username:** Value of `WP_ADMIN_USER`
-- **Password:** Value of `WP_ADMIN_PASS`
+Log in with the username from `srcs/.secrets/wp_admin_user.txt` and the password from `srcs/.secrets/wp_admin_pass.txt`.
 
 ## 🔐 Managing Credentials
 
 ### Where Credentials Are Stored
-All credentials are in `srcs/.env`. This file is **not** committed to Git.
+Compose reads settings from `srcs/.env` and credentials from `srcs/.secrets/`. Both paths are ignored by Git.
 
 ### Available Credentials
 
-**WordPress Admin User:**
-- Username: `WP_ADMIN_USER` in .env
-- Password: `WP_ADMIN_PASS` in .env
-- Role: Administrator (full access)
+| Account | Username | Password file under `srcs/.secrets/` |
+|---------|----------|---------------------------------------|
+| WordPress administrator | `wp_admin_user.txt` | `wp_admin_pass.txt` |
+| WordPress author | `wordpress_user.txt` | `wordpress_user_password.txt` |
+| MariaDB root | `root` | `mysql_root_password.txt` |
+| MariaDB user for WordPress and Adminer | `mysql_user.txt` | `mysql_user_password.txt` |
+| FTP | `ftp_user.txt` | `ftp_pass.txt` |
+| Portainer administrator | `admin` | `portainer_admin_pass.txt` |
 
-**WordPress Additional User:**
-- Username: `WORDPRESS_USER` in .env
-- Password: `WORDPRESS_USER_PASSWORD` in .env
-- Email: `WORDPRESS_USER_EMAIL` in .env
-- Role: Author (can create/edit own posts)
-
-**MariaDB Root:**
-- Username: `root`
-- Password: `MYSQL_ROOT_PASSWORD` in .env
-- Access: Internal only (not exposed to host)
-
-**MariaDB WordPress User:**
-- Username: `MYSQL_USER` in .env
-- Password: `MYSQL_USER_PASSWORD` in .env
-- Database: `MYSQL_DATABASE` in .env
-- Access: Internal only
+The WordPress author can create and edit their own posts. Set the author's email and the database name in `srcs/.env` using `WORDPRESS_USER_EMAIL` and `MYSQL_DATABASE`.
 
 ### Changing Credentials
 
-⚠️ **Warning:** Changing credentials after first startup requires data cleanup.
+Use the application's account settings to change an existing password. WordPress stores its account passwords in MariaDB, so the secret files supply the initial passwords. For a database account used by WordPress, coordinate the database password change with updates to the secret file and WordPress's database configuration.
 
-1. Stop the project:
-   ```bash
-   make down
-   ```
-
-2. Clean existing data:
-   ```bash
-   make clean
-   ```
-
-3. Edit credentials:
-   ```bash
-   vim srcs/.env
-   ```
-
-4. Restart:
-   ```bash
-   make
-   ```
+If you used a password that was committed to Git, rotate it in the affected service and anywhere else you reused it.
 
 ## 📊 Checking Service Status
 
@@ -366,11 +305,7 @@ make
 
 ### Lost Admin Password
 
-**Solution:**
-1. Stop project: `make down`
-2. Clean data: `make clean`
-3. Update password in `srcs/.env`
-4. Restart: `make`
+Use the password reset link on the WordPress login page if email delivery is configured. You can also reset the account with WP-CLI inside the WordPress container.
 
 ### Permission Denied Errors
 
@@ -404,7 +339,8 @@ chmod -R 755 ~/data/
 
 | Location | Content |
 |----------|---------|
-| `srcs/.env` | Configuration and credentials |
+| `srcs/.env` | Domain and application settings |
+| `srcs/.secrets/` | Local username and password files |
 | `~/data/wordpress/` | WordPress files |
 | `~/data/mariadb/` | Database files |
 | `~/data/portainer/` | Portainer configuration |
@@ -418,8 +354,8 @@ chmod -R 755 ~/data/
 **Login:**
 - System: MySQL
 - Server: mariadb
-- Username: (your `MYSQL_USER`)
-- Password: (your `MYSQL_USER_PASSWORD`)
+- Username from `srcs/.secrets/mysql_user.txt`
+- Password from `srcs/.secrets/mysql_user_password.txt`
 - Database: (your `MYSQL_DATABASE`)
 
 **What you can do:**
@@ -452,45 +388,11 @@ docker exec redis redis-cli KEYS *
 
 ### Docker Secrets - Credential Security
 
-**What are Docker Secrets?**
+Compose mounts the plain-text files from `srcs/.secrets/` read-only under `/run/secrets/` in the services that declare them. To confirm where the files are mounted, list them inside the relevant container.
 
-Docker Secrets provide secure storage for sensitive information like passwords. Instead of storing passwords as environment variables (visible in `docker inspect`), secrets are:
-- Stored in files with restricted permissions (400)
-- Mounted as read-only in `/run/secrets/` inside containers
-- Not visible in process listings
-- Not inherited by child processes
-
-**Secrets in use:**
-- `mysql_root_password` - MariaDB root password
-- `mysql_user_password` - WordPress database password
-- `wp_admin_pass` - WordPress admin password
-- `wordpress_user_password` - Additional user password
-- `ftp_pass` - FTP server password
-
-**Viewing secrets (from host):**
 ```bash
-# Secrets are stored in srcs/.secrets/ (gitignored)
-ls -la srcs/.secrets/
-
-# View a secret
-cat srcs/.secrets/mysql_root_password.txt
-```
-
-**Viewing secrets (inside container):**
-```bash
-# Secrets are mounted in /run/secrets/
 docker exec mariadb ls -la /run/secrets/
-
-# Secrets have restricted permissions
-docker exec mariadb ls -l /run/secrets/mysql_root_password
-# Output: -r-------- 1 root root ...
 ```
-
-**Why this is more secure:**
-- Environment variables appear in `docker inspect <container>`
-- Secrets do NOT appear in docker inspect
-- Environment variables can be accidentally logged
-- Secrets are only accessible to authorized processes
 
 ### Portainer - Docker Management
 
@@ -499,7 +401,7 @@ docker exec mariadb ls -l /run/secrets/mysql_root_password
 **First-time setup:**
 1. Open browser to https://localhost:9443
 2. Accept self-signed certificate warning
-3. Create admin user and password
+3. Sign in as `admin` with the initial password from `srcs/.secrets/portainer_admin_pass.txt`
 4. Select "Get Started" → "Local"
 5. You'll see the Docker environment
 
@@ -547,11 +449,10 @@ Containers → View all → See CPU/Memory stats
 ```bash
 # Basic FTP
 ftp localhost
-# Username: ftpuser (or your FTP_USER)
-# Password: ftppass123 (or your FTP_PASS)
+# Enter the values from srcs/.secrets/ftp_user.txt and srcs/.secrets/ftp_pass.txt.
 
 # Or with lftp (better)
-lftp -u ftpuser,ftppass123 localhost
+lftp -u ftpuser localhost
 ls
 cd wp-content/uploads
 put myfile.jpg
@@ -562,8 +463,8 @@ quit
 **Connect with FileZilla:**
 1. Open FileZilla
 2. Host: localhost
-3. Username: (your `FTP_USER`)
-4. Password: (your `FTP_PASS`)
+3. Enter the username from `srcs/.secrets/ftp_user.txt`
+4. Enter the password from `srcs/.secrets/ftp_pass.txt`
 5. Port: 21
 6. Connect
 
@@ -589,7 +490,6 @@ quit
 ## 💡 Tips
 
 - Always check `make ps` to verify all services are healthy
-- Give the stack 30-60 seconds to fully initialize on first start
 - Use `make logs` to troubleshoot any issues
-- Keep your `.env` file secure and never commit it to Git
+- Keep `srcs/.secrets/` private and outside version control
 - The self-signed SSL certificate warning is expected and safe to bypass for local development

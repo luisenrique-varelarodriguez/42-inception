@@ -9,14 +9,18 @@ This document explains how to build, configure, and maintain the Inception proje
 Ensure you have the following installed:
 
 ```bash
-# Check Docker version (20.10+)
+# Check Docker
 docker --version
 
-# Check Docker Compose version (2.0+)
+# Check Docker Compose and support for --environment
 docker compose version
+docker compose config --help | grep -- --environment
 
 # Check Make
 make --version
+
+# Check OpenSSL
+openssl version
 ```
 
 ### Initial Setup Steps
@@ -27,30 +31,12 @@ make --version
    cd inception
    ```
 
-2. **Create environment file:**
-   ```bash
-   cp srcs/.env.example srcs/.env
-   vim srcs/.env
-   ```
+2. Set `DOMAIN_NAME`, `LOGIN`, and `WORDPRESS_USER_EMAIL` in `srcs/.env`. Follow the commands to create the Compose settings and all nine credential files in the [README quick start](README.md#installation).
+3. Map `DOMAIN_NAME` to the Docker host's IP address in `/etc/hosts` on the machine that will open the site.
+4. Validate the Compose configuration from the repository root.
 
-3. **Configure mandatory variables:**
-   - `DOMAIN_NAME`: Your login.42.fr (e.g., `lvarela.42.fr`)
-   - `LOGIN`: Your 42 login
-   - `WP_ADMIN_USER`: Admin username (NOT "admin" or "administrator")
-   - All passwords (use secure values)
-
-4. **Add domain to hosts file:**
    ```bash
-   sudo vim /etc/hosts
-   ```
-   Add:
-   ```
-   127.0.0.1 your-login.42.fr
-   ```
-
-5. **Create data directories:**
-   ```bash
-   mkdir -p ~/data/mariadb ~/data/wordpress
+   docker compose -f srcs/docker-compose.yml config --quiet
    ```
 
 ## 🚀 Build and Launch
@@ -68,6 +54,7 @@ make up
 
 This command:
 - Creates data directories if they don't exist
+- Generates a self-signed certificate using the domain resolved by Compose
 - Builds all Docker images
 - Starts containers in detached mode
 - Applies health checks and dependencies
@@ -88,7 +75,9 @@ make destroy   # Nuclear option: remove ALL Docker resources
 ### Using Docker Compose Directly
 
 ```bash
-# Build and start
+# Prepare the certificate and data directories, then build and start
+make cert
+mkdir -p "$HOME/data/mariadb" "$HOME/data/wordpress" "$HOME/data/portainer"
 docker compose -f srcs/docker-compose.yml up -d --build
 
 # Stop and remove
@@ -322,7 +311,8 @@ mariadb:3306 (MySQL protocol)
 - `networks`: Network attachment
 - `restart`: Restart policy (`unless-stopped`)
 - `healthcheck`: Health check configuration
-- `env_file`: Environment variables source
+- `environment`: Variables passed to the container after Compose interpolation
+- `secrets`: Named credential files mounted under `/run/secrets/`
 
 **Volumes configuration:**
 - `driver`: `local`
@@ -337,24 +327,14 @@ mariadb:3306 (MySQL protocol)
 
 ### Environment Variables (`srcs/.env`)
 
-**Domain:**
-- `DOMAIN_NAME`: Your login.42.fr
-- `LOGIN`: Your 42 login
+- `DOMAIN_NAME` holds your `<login>.42.fr` hostname.
+- `LOGIN` holds your 42 login.
+- `MYSQL_DATABASE` names the WordPress database.
+- `DB_HOST` selects the database host. Use `mariadb` for this Compose stack.
+- `PROJECT` sets the WordPress site title.
+- `WORDPRESS_USER_EMAIL` sets the author account's email.
 
-**MariaDB:**
-- `MYSQL_ROOT_PASSWORD`: Root password
-- `MYSQL_DATABASE`: Database name
-- `MYSQL_USER`: WordPress DB user
-- `MYSQL_USER_PASSWORD`: WordPress DB password
-- `DB_HOST`: Database host (service name)
-
-**WordPress:**
-- `PROJECT`: Site title
-- `WP_ADMIN_USER`: Admin username (not admin/administrator)
-- `WP_ADMIN_PASS`: Admin password
-- `WORDPRESS_USER`: Additional user
-- `WORDPRESS_USER_EMAIL`: Additional user email
-- `WORDPRESS_USER_PASSWORD`: Additional user password
+Use the local files under `srcs/.secrets/` for account names and passwords. The [README setup](README.md#installation) lists the filenames, and `docker-compose.yml` defines which services receive them.
 
 ### Dockerfile Best Practices
 
@@ -449,7 +429,7 @@ docker exec nginx nc -zv wordpress 9000
 
 **Environment Variables:**
 - Stored in `srcs/.env` (gitignored)
-- Loaded via `env_file` in docker-compose.yml
+- Interpolated into `environment` entries in `docker-compose.yml`
 - Visible in `docker inspect`
 
 **Network Isolation:**
@@ -460,7 +440,7 @@ docker exec nginx nc -zv wordpress 9000
 **SSL/TLS:**
 - Self-signed certificate (development)
 - TLSv1.2 and TLSv1.3 only
-- Generated at runtime if missing
+- Prepared by `make cert` before `make up` starts the containers
 
 ### Production Improvements
 
@@ -670,9 +650,9 @@ make ps
 
 **Implementation:**
 - Secrets defined in docker-compose.yml
-- Secret files stored in `srcs/.secrets/` (gitignored)
-- Mounted in containers at `/run/secrets/`
-- Read-only mount with restricted permissions
+- Plain-text secret files stored in `srcs/.secrets/` (gitignored)
+- Mounted read-only under `/run/secrets/` in the services that declare them
+- Host file permissions set by the setup commands
 
 **Technical details:**
 ```yaml
@@ -697,12 +677,7 @@ if [ -f /run/secrets/secret_name ]; then
 fi
 ```
 
-**Security benefits:**
-- Secrets NOT visible in `docker inspect`
-- Not in container environment variables
-- Restricted permissions (400, root only)
-- Not exposed in process listings
-- Not inherited by child processes
+`docker inspect` shows the mount details. The secret contents are read from files by the initialization scripts.
 
 **Secrets used:**
 - `mysql_root_password` (MariaDB)
@@ -710,6 +685,7 @@ fi
 - `wp_admin_user`, `wp_admin_pass` (WordPress)
 - `wordpress_user`, `wordpress_user_password` (WordPress)
 - `ftp_user`, `ftp_pass` (FTP)
+- `portainer_admin_pass` (Portainer)
 
 ### 4. Portainer - Docker Management Interface
 
