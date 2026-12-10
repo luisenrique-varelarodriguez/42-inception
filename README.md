@@ -27,6 +27,7 @@ This project creates a small infrastructure using Docker Compose with the follow
 - **Docker Secrets** - Secure credential management system
 
 Each service runs in its own container built from custom Dockerfiles using Debian 12 Bookworm.
+Each image uses its service name and a project-specific tag, for example `nginx:inception-srcs` in the default project.
 
 ## 🚀 Quick Start
 

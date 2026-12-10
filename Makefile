@@ -43,7 +43,7 @@ clean: check-data-dir
 	@$(REMOVE_DATA)
 
 fclean: check-data-dir
-	@$(COMPOSE) down --volumes --rmi local
+	@$(COMPOSE) down --volumes --rmi all
 	@$(REMOVE_DATA)
 
 destroy: fclean

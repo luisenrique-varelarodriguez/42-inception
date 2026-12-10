@@ -304,6 +304,8 @@ mariadb:3306 (MySQL protocol)
 
 **Services configuration:**
 - `build`: Context and Dockerfile location
+- `image`: Service name tagged as `inception-<compose-project>`
+- `pull_policy: build`: Build the service image from its Dockerfile
 - `depends_on`: Service dependencies with health conditions
 - `volumes`: Bind mounts to host directories
 - `networks`: Network attachment
@@ -311,6 +313,8 @@ mariadb:3306 (MySQL protocol)
 - `healthcheck`: Health check configuration
 - `environment`: Variables passed to the container after Compose interpolation
 - `secrets`: Named credential files mounted under `/run/secrets/`
+
+Run `docker compose -f srcs/docker-compose.yml config --images` to see the resolved image names. Each project gets its own tags, so `make fclean` can remove the tags for the selected project.
 
 **Volumes configuration:**
 - `driver`: `local`
@@ -585,6 +589,7 @@ make ps
 
 - ✅ All services in separate containers
 - ✅ Custom Dockerfiles (no pre-built images)
+- ✅ Image names match their services
 - ✅ Debian bookworm-slim base (penultimate stable)
 - ✅ No `latest` tags
 - ✅ No passwords in Dockerfiles
