@@ -13,7 +13,7 @@ This project creates a small infrastructure using Docker Compose with the follow
 ### Mandatory Services
 
 - **NGINX** - Web server with TLSv1.2/TLSv1.3 support
-- **WordPress** - CMS with PHP-FPM 7.4
+- **WordPress** - CMS with PHP-FPM 8.2
 - **MariaDB** - Database server
 
 ### Bonus Services
@@ -26,76 +26,71 @@ This project creates a small infrastructure using Docker Compose with the follow
 **Additional Feature:**
 - **Docker Secrets** - Secure credential management system
 
-Each service runs in its own container built from custom Dockerfiles using Debian Bullseye.
+Each service runs in its own container built from custom Dockerfiles using Debian 12 Bookworm.
+Each image uses its service name and a project-specific tag, for example `nginx:inception-srcs` in the default project.
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
-- Docker Engine (20.10+)
-- Docker Compose (2.0+)
-- Make (optional)
+- Docker Engine with a Compose plugin that supports `docker compose config --environment`
+- Make, Bash, and OpenSSL
 
 ### Installation
 
-1. **Clone the repository**
-```bash
-git clone https://github.com/yourusername/inception.git
-cd inception
-```
+Run the setup commands from the root of your checkout.
 
-2. **Configure environment**
-```bash
-cp srcs/.env.example srcs/.env
-vim srcs/.env  # Edit with your values
-```
+1. Copy the Compose settings and edit `DOMAIN_NAME`, `LOGIN`, and `WORDPRESS_USER_EMAIL` in `srcs/.env`.
 
-3. **Add domain to hosts file**
-```bash
-sudo vim /etc/hosts
-# Add: 127.0.0.1 your-login.42.fr
-```
+   ```bash
+   cp srcs/.env.example srcs/.env
+   vim srcs/.env
+   ```
 
-4. **Launch the project**
-```bash
-make
-```
+2. Create the secret files. Run this block once in a clean checkout. Each file holds one username or password, and the block protects existing files from being overwritten.
 
-5. **Access the site**
-- WordPress: https://your-login.42.fr
-- Admin panel: https://your-login.42.fr/wp-admin
-- Adminer: http://localhost:8080
-- Portainer: https://localhost:9443
-- FTP: ftp://localhost:21
+   ```bash
+   (
+       set -eC
+       umask 077
+       mkdir -p srcs/.secrets
+
+       printf '%s\n' wordpress_user > srcs/.secrets/mysql_user.txt
+       openssl rand -hex 24 > srcs/.secrets/mysql_user_password.txt
+       openssl rand -hex 24 > srcs/.secrets/mysql_root_password.txt
+
+       printf '%s\n' site-owner > srcs/.secrets/wp_admin_user.txt
+       openssl rand -hex 24 > srcs/.secrets/wp_admin_pass.txt
+       printf '%s\n' site-author > srcs/.secrets/wordpress_user.txt
+       openssl rand -hex 24 > srcs/.secrets/wordpress_user_password.txt
+
+       # Credentials for the FTP and Portainer bonus services
+       printf '%s\n' ftpuser > srcs/.secrets/ftp_user.txt
+       openssl rand -hex 24 > srcs/.secrets/ftp_pass.txt
+       openssl rand -hex 24 > srcs/.secrets/portainer_admin_pass.txt
+   )
+   ```
+
+   If you choose a different WordPress administrator username, avoid `admin` or `administrator` anywhere in the name, regardless of case. Choose a different username for the author. Git ignores `srcs/.env` and `srcs/.secrets/`.
+
+3. Add the configured domain to `/etc/hosts` on the machine that will open the site. Replace `your-login.42.fr` with your `DOMAIN_NAME` and use the VM's IP if browsing from outside the VM.
+
+   ```text
+   127.0.0.1 your-login.42.fr
+   ```
+
+4. Build and start the services. Make creates the data directories and generates the self-signed HTTPS certificate for `DOMAIN_NAME`.
+
+   ```bash
+   make
+   make ps
+   ```
+
+5. Open `https://your-login.42.fr` with your configured domain. Use the username and password from `wp_admin_user.txt` and `wp_admin_pass.txt` to sign in at `/wp-admin/`. Use `wordpress_user.txt` and `wordpress_user_password.txt` for the author account.
 
 ## ⚙️ Configuration
 
-### Environment Variables
-
-Edit `srcs/.env` with your configuration:
-
-```bash
-# Domain
-DOMAIN_NAME=your-login.42.fr
-LOGIN=your-login
-
-# MariaDB
-MYSQL_ROOT_PASSWORD=secure_password
-MYSQL_DATABASE=wordpress_db
-MYSQL_USER=wordpress_user
-MYSQL_USER_PASSWORD=secure_password
-DB_HOST=mariadb
-
-# WordPress Admin
-PROJECT=Inception
-WP_ADMIN_USER=admin
-WP_ADMIN_PASS=secure_password
-
-# WordPress Additional User
-WORDPRESS_USER=author
-WORDPRESS_USER_EMAIL=author@example.com
-WORDPRESS_USER_PASSWORD=secure_password
-```
+Use `srcs/.env` for the domain, login, database name and host, site title, and author email. Set `DB_HOST=mariadb` to use the database service on the Compose network. Use `srcs/.secrets/` for account names and passwords.
 
 ## 🎯 Usage
 
@@ -103,19 +98,25 @@ WORDPRESS_USER_PASSWORD=secure_password
 
 ```bash
 make        # Build and start all services
+make cert   # Prepare the HTTPS certificate
 make down   # Stop and remove containers
 make stop   # Stop services
 make restart # Restart services
 make logs   # View logs
 make ps     # Show container status
-make clean  # Clean data directories
-make fclean # Remove everything (containers, images, volumes)
-make destroy # Nuclear option: remove ALL Docker resources
+make clean  # Remove project containers, volumes, and data directories
+make fclean # Also remove project images
+make destroy # Same as make fclean
 ```
+
+`make clean` and `make fclean` delete this project's persistent data. Use `make down` to stop the stack and keep its data. On Linux, cleanup may prompt for `sudo` if container ownership prevents deletion.
 
 ### Docker Compose Commands
 
 ```bash
+make cert
+data_dir="${INCEPTION_DATA_DIR:-$HOME/data}"
+mkdir -p "$data_dir/mariadb" "$data_dir/wordpress" "$data_dir/portainer"
 docker compose -f srcs/docker-compose.yml up -d --build
 docker compose -f srcs/docker-compose.yml down
 docker compose -f srcs/docker-compose.yml logs -f
@@ -207,7 +208,7 @@ Web-based interface for managing MariaDB. Lightweight alternative to phpMyAdmin.
 - Import/export data
 - User-friendly interface
 
-**Login credentials:** Use your MariaDB credentials from `.env`
+Use `mysql_user.txt` and `mysql_user_password.txt` in `srcs/.secrets/` to sign in.
 
 ### Redis - Object Cache
 **Purpose:** Accelerates WordPress by caching database queries in memory
@@ -222,20 +223,7 @@ Web-based interface for managing MariaDB. Lightweight alternative to phpMyAdmin.
 - Or: `docker exec redis redis-cli ping` → should return PONG
 
 ### Docker Secrets - Secure Credential Management
-**Purpose:** Protects sensitive data (passwords, credentials) using Docker's secret management
-
-**Advantages over environment variables:**
-- Secrets stored in encrypted files, not in container environment
-- Not visible in `docker inspect` output
-- Not inherited by child processes
-- Restricted file permissions (400)
-- Not exposed in process memory
-
-**Implementation:**
-- Secrets defined in `docker-compose.yml`
-- Files stored in `srcs/.secrets/` (gitignored)
-- Mounted as read-only files in `/run/secrets/` inside containers
-- Scripts read from `/run/secrets/secret_name` instead of `$ENV_VAR`
+Compose mounts the secret files from `srcs/.secrets/` in `/run/secrets/` for each service that needs them. These are plain-text files on the host. The setup commands create them with access limited to your account.
 
 **Secrets used:**
 - `mysql_root_password` - MariaDB root password
@@ -243,6 +231,7 @@ Web-based interface for managing MariaDB. Lightweight alternative to phpMyAdmin.
 - `wp_admin_user`, `wp_admin_pass` - WordPress admin credentials
 - `wordpress_user`, `wordpress_user_password` - Additional user credentials
 - `ftp_user`, `ftp_pass` - FTP server credentials
+- `portainer_admin_pass` - Initial Portainer administrator password
 
 ### Portainer - Docker Management Interface
 **Access:** https://localhost:9443
@@ -258,7 +247,7 @@ Web-based interface for managing Docker containers, images, networks, and volume
 
 **First-time setup:**
 1. Access https://localhost:9443
-2. Create admin account on first visit
+2. Sign in as `admin` with the initial password from `srcs/.secrets/portainer_admin_pass.txt`
 3. Select "Local" environment
 4. Manage all Inception containers from the interface
 
@@ -273,13 +262,13 @@ Web-based interface for managing Docker containers, images, networks, and volume
 
 Allows file transfer to/from WordPress volume.
 
-**Credentials:** See `FTP_USER` and `FTP_PASS` in `.env`
+Use `ftp_user.txt` and `ftp_pass.txt` in `srcs/.secrets/` to sign in.
 
 **Usage:**
 ```bash
 ftp localhost
 # Or with lftp:
-lftp -u ftpuser,ftppass123 localhost
+lftp -u ftpuser localhost
 ```
 
 ## 🔍 Technical Details
@@ -289,6 +278,8 @@ Data persists in bind mounts:
 - `~/data/mariadb` → MariaDB data
 - `~/data/wordpress` → WordPress files
 - `~/data/portainer` → Portainer configuration
+
+To use a different data root, export `INCEPTION_DATA_DIR` as an absolute directory before starting or cleaning the project.
 
 ### Network
 - Bridge network named `inception`
@@ -314,17 +305,10 @@ sudo lsof -i :443  # Find process using the port
 docker compose -f srcs/docker-compose.yml logs -f [service_name]
 ```
 
-### Reset Everything
+### Reset the Project's Data and Images
 ```bash
 make fclean
-rm -rf ~/data/mariadb ~/data/wordpress
 make
-```
-
-### Permission Issues
-```bash
-mkdir -p ~/data/mariadb ~/data/wordpress
-chmod -R 755 ~/data
 ```
 
 ## 📚 Resources
@@ -371,21 +355,8 @@ All AI-generated code was reviewed, tested, and understood before integration.
 
 ### Secrets vs Environment Variables
 
-**Environment Variables:**
-- Stored in plain text in `.env` file or shell
-- Visible in process listing (`docker inspect`)
-- Suitable for non-sensitive configuration (ports, domains)
-- Simple to use and debug
-- Used in this project for simplicity
-
-**Docker Secrets:**
-- Encrypted during transit and at rest
-- Mounted as in-memory files in `/run/secrets/`
-- Not visible in `docker inspect` or logs
-- Require Docker Swarm or Compose with secrets support
-- Best practice for production passwords/keys
-
-**Note:** This project uses environment variables for educational purposes. Production deployments should use Docker secrets for sensitive data.
+- Compose interpolates settings such as the domain and database name from `srcs/.env` into the service configuration.
+- Compose mounts credentials as read-only files only in the services that declare those secrets. `docker inspect` can show the mounts. The container environment holds only the settings passed as environment variables.
 
 ### Docker Network vs Host Network
 

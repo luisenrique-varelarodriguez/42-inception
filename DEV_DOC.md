@@ -9,14 +9,18 @@ This document explains how to build, configure, and maintain the Inception proje
 Ensure you have the following installed:
 
 ```bash
-# Check Docker version (20.10+)
+# Check Docker
 docker --version
 
-# Check Docker Compose version (2.0+)
+# Check Docker Compose and support for --environment
 docker compose version
+docker compose config --help | grep -- --environment
 
 # Check Make
 make --version
+
+# Check OpenSSL
+openssl version
 ```
 
 ### Initial Setup Steps
@@ -27,30 +31,12 @@ make --version
    cd inception
    ```
 
-2. **Create environment file:**
-   ```bash
-   cp srcs/.env.example srcs/.env
-   vim srcs/.env
-   ```
+2. Set `DOMAIN_NAME`, `LOGIN`, and `WORDPRESS_USER_EMAIL` in `srcs/.env`. Follow the commands to create the Compose settings and all ten credential files in the [README quick start](README.md#installation).
+3. Map `DOMAIN_NAME` to the Docker host's IP address in `/etc/hosts` on the machine that will open the site.
+4. Validate the Compose configuration from the repository root.
 
-3. **Configure mandatory variables:**
-   - `DOMAIN_NAME`: Your login.42.fr (e.g., `lvarela.42.fr`)
-   - `LOGIN`: Your 42 login
-   - `WP_ADMIN_USER`: Admin username (NOT "admin" or "administrator")
-   - All passwords (use secure values)
-
-4. **Add domain to hosts file:**
    ```bash
-   sudo vim /etc/hosts
-   ```
-   Add:
-   ```
-   127.0.0.1 your-login.42.fr
-   ```
-
-5. **Create data directories:**
-   ```bash
-   mkdir -p ~/data/mariadb ~/data/wordpress
+   docker compose -f srcs/docker-compose.yml config --quiet
    ```
 
 ## 🚀 Build and Launch
@@ -68,6 +54,7 @@ make up
 
 This command:
 - Creates data directories if they don't exist
+- Generates a self-signed certificate using the domain resolved by Compose
 - Builds all Docker images
 - Starts containers in detached mode
 - Applies health checks and dependencies
@@ -80,15 +67,18 @@ make stop      # Stop containers (keep them)
 make restart   # Restart all services
 make logs      # Follow logs from all services
 make ps        # Show container status
-make clean     # Remove data directories content
-make fclean    # Remove containers, images, volumes, and data
-make destroy   # Nuclear option: remove ALL Docker resources
+make clean     # Remove project containers, volumes, and data directories
+make fclean    # Also remove project images
+make destroy   # Same as make fclean
 ```
 
 ### Using Docker Compose Directly
 
 ```bash
-# Build and start
+# Prepare the certificate and data directories, then build and start
+make cert
+data_dir="${INCEPTION_DATA_DIR:-$HOME/data}"
+mkdir -p "$data_dir/mariadb" "$data_dir/wordpress" "$data_dir/portainer"
 docker compose -f srcs/docker-compose.yml up -d --build
 
 # Stop and remove
@@ -210,8 +200,9 @@ tar -czf mariadb-backup-$(date +%Y%m%d).tar.gz -C ~/data mariadb
 # Stop services first
 make down
 
-# Remove old data
-rm -rf ~/data/wordpress/* ~/data/mariadb/*
+# Move the current data aside
+backup_dir=$(mktemp -d "$HOME/data/before-restore.XXXXXX")
+mv "$HOME/data/wordpress" "$HOME/data/mariadb" "$backup_dir/"
 
 # Extract backup
 tar -xzf wordpress-backup-YYYYMMDD.tar.gz -C ~/data
@@ -223,12 +214,14 @@ make
 
 **Clean volumes:**
 ```bash
-# Clean content but keep directories
+# Delete project volumes and their backing directories
 make clean
 
-# Remove everything
+# Also remove project images
 make fclean
 ```
+
+Make and Compose use `~/data` by default. Export an absolute `INCEPTION_DATA_DIR` to use a separate data root. Keep the same setting when starting and cleaning the project. Build and cleanup use its `mariadb`, `wordpress`, and `portainer` directories. Cleanup can use `sudo` on Linux if container ownership prevents deleting those directories.
 
 ## 🗄️ Data Persistence
 
@@ -251,27 +244,21 @@ make fclean
 **First Start:**
 1. Directories are empty
 2. MariaDB initializes database
-3. WordPress downloads core files
-4. WordPress configures wp-config.php
-5. WordPress installs with provided credentials
+3. WordPress copies missing core files from the image and creates `wp-config.php` if needed
+4. WordPress waits for MariaDB to accept queries with the configured database credentials
+5. WordPress installs and creates the configured accounts
 6. Marker files created
 
 **Subsequent Starts:**
-1. Marker files detected
-2. Initialization skipped
-3. Services start with existing data
-4. Data remains consistent
+1. MariaDB starts with its existing data
+2. WordPress waits for MariaDB and checks for the installed site
+3. WordPress starts PHP-FPM with its existing files and accounts
 
 ### Forcing Re-initialization
 
 ```bash
-# Stop services
-make down
-
-# Remove data
+# Stop the project and remove its persistent data
 make clean
-# or manually:
-rm -rf ~/data/mariadb/* ~/data/wordpress/*
 
 # Restart (will re-initialize)
 make
@@ -285,7 +272,7 @@ make
 mariadb (starts first)
   └── healthcheck: mysqladmin ping
        └── wordpress (starts when MariaDB is healthy)
-            └── healthcheck: pidof php-fpm7.4
+            └── healthcheck: PHP-FPM accepts connections on TCP port 9000
                  └── nginx (starts when WordPress is healthy)
                       └── healthcheck: curl https://localhost
 ```
@@ -317,12 +304,17 @@ mariadb:3306 (MySQL protocol)
 
 **Services configuration:**
 - `build`: Context and Dockerfile location
+- `image`: Service name tagged as `inception-<compose-project>`
+- `pull_policy: build`: Build the service image from its Dockerfile
 - `depends_on`: Service dependencies with health conditions
 - `volumes`: Bind mounts to host directories
 - `networks`: Network attachment
 - `restart`: Restart policy (`unless-stopped`)
 - `healthcheck`: Health check configuration
-- `env_file`: Environment variables source
+- `environment`: Variables passed to the container after Compose interpolation
+- `secrets`: Named credential files mounted under `/run/secrets/`
+
+Run `docker compose -f srcs/docker-compose.yml config --images` to see the resolved image names. Each project gets its own tags, so `make fclean` can remove the tags for the selected project.
 
 **Volumes configuration:**
 - `driver`: `local`
@@ -337,24 +329,14 @@ mariadb:3306 (MySQL protocol)
 
 ### Environment Variables (`srcs/.env`)
 
-**Domain:**
-- `DOMAIN_NAME`: Your login.42.fr
-- `LOGIN`: Your 42 login
+- `DOMAIN_NAME` holds your `<login>.42.fr` hostname.
+- `LOGIN` holds your 42 login.
+- `MYSQL_DATABASE` names the WordPress database.
+- `DB_HOST` selects the database host. Use `mariadb` for this Compose stack.
+- `PROJECT` sets the WordPress site title.
+- `WORDPRESS_USER_EMAIL` sets the author account's email.
 
-**MariaDB:**
-- `MYSQL_ROOT_PASSWORD`: Root password
-- `MYSQL_DATABASE`: Database name
-- `MYSQL_USER`: WordPress DB user
-- `MYSQL_USER_PASSWORD`: WordPress DB password
-- `DB_HOST`: Database host (service name)
-
-**WordPress:**
-- `PROJECT`: Site title
-- `WP_ADMIN_USER`: Admin username (not admin/administrator)
-- `WP_ADMIN_PASS`: Admin password
-- `WORDPRESS_USER`: Additional user
-- `WORDPRESS_USER_EMAIL`: Additional user email
-- `WORDPRESS_USER_PASSWORD`: Additional user password
+Use the local files under `srcs/.secrets/` for account names and passwords. The [README setup](README.md#installation) lists the filenames, and `docker-compose.yml` defines which services receive them.
 
 ### Dockerfile Best Practices
 
@@ -362,7 +344,7 @@ mariadb:3306 (MySQL protocol)
 - ✅ Base image with version tag (no `latest`)
 - ✅ Multi-line RUN with `&&` for layer optimization
 - ✅ Cleanup in same layer (`apt-get clean`, `rm -rf /var/lib/apt/lists/*`)
-- ✅ Minimal base images (`debian:bullseye-slim`)
+- ✅ Minimal base images (`debian:bookworm-slim`)
 - ✅ No passwords in Dockerfile (use ENV vars)
 - ✅ ENTRYPOINT for initialization scripts
 - ✅ EXPOSE for documentation
@@ -405,8 +387,8 @@ docker exec nginx nginx -s reload
 ### Test WordPress PHP
 
 ```bash
-# Check PHP-FPM process
-docker exec wordpress pidof php-fpm7.4
+# Check that PHP-FPM accepts connections
+docker exec wordpress bash -c ': </dev/tcp/127.0.0.1/9000'
 
 # Test PHP
 docker exec wordpress php -v
@@ -449,7 +431,7 @@ docker exec nginx nc -zv wordpress 9000
 
 **Environment Variables:**
 - Stored in `srcs/.env` (gitignored)
-- Loaded via `env_file` in docker-compose.yml
+- Interpolated into `environment` entries in `docker-compose.yml`
 - Visible in `docker inspect`
 
 **Network Isolation:**
@@ -460,7 +442,7 @@ docker exec nginx nc -zv wordpress 9000
 **SSL/TLS:**
 - Self-signed certificate (development)
 - TLSv1.2 and TLSv1.3 only
-- Generated at runtime if missing
+- Prepared by `make cert` before `make up` starts the containers
 
 ### Production Improvements
 
@@ -505,7 +487,7 @@ start_period: 30s
 
 **WordPress:**
 ```bash
-test: ["CMD-SHELL", "pidof php-fpm7.4 || exit 1"]
+test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/9000"]
 interval: 10s
 timeout: 5s
 retries: 5
@@ -532,6 +514,8 @@ docker inspect mariadb --format='{{json .State.Health}}' | jq .
 ```
 
 ## 🧪 Testing
+
+Run `bash tests/smoke.sh` to test the mandatory stack in a disposable AMD64 Compose project. The script builds clean images, verifies HTTPS and both logins, and checks database recovery and persistence. GitHub Actions runs the same script on Ubuntu 24.04.
 
 ### Manual Testing Checklist
 
@@ -593,7 +577,7 @@ docker compose -f srcs/docker-compose.yml logs -f nginx
 ### Clean Rebuild
 
 ```bash
-# Remove everything
+# Remove project data, containers, and images
 make fclean
 
 # Rebuild from scratch
@@ -607,7 +591,8 @@ make ps
 
 - ✅ All services in separate containers
 - ✅ Custom Dockerfiles (no pre-built images)
-- ✅ Debian bullseye-slim base (penultimate stable)
+- ✅ Image names match their services
+- ✅ Debian bookworm-slim base (penultimate stable)
 - ✅ No `latest` tags
 - ✅ No passwords in Dockerfiles
 - ✅ Environment variables in `.env`
@@ -630,7 +615,7 @@ make ps
 ### 1. Adminer - Database Management
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - Single PHP file downloaded from adminer.org
 - PHP built-in server (no Apache/NGINX needed)
 - Port 8080 exposed
@@ -647,7 +632,7 @@ make ps
 ### 2. Redis Cache - Object Cache
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - Redis server package
 - Port 6379 (internal only, not exposed)
 - WordPress plugin: redis-cache
@@ -660,7 +645,7 @@ make ps
 ```
 
 **WordPress integration:**
-- Plugin installed automatically in WordPress script
+- WordPress sets up the plugin during first initialization if Redis is reachable
 - Config set: WP_REDIS_HOST=redis, WP_REDIS_PORT=6379
 - Enabled with: wp redis enable
 
@@ -670,9 +655,9 @@ make ps
 
 **Implementation:**
 - Secrets defined in docker-compose.yml
-- Secret files stored in `srcs/.secrets/` (gitignored)
-- Mounted in containers at `/run/secrets/`
-- Read-only mount with restricted permissions
+- Plain-text secret files stored in `srcs/.secrets/` (gitignored)
+- Mounted read-only under `/run/secrets/` in the services that declare them
+- Host file permissions set by the setup commands
 
 **Technical details:**
 ```yaml
@@ -697,12 +682,7 @@ if [ -f /run/secrets/secret_name ]; then
 fi
 ```
 
-**Security benefits:**
-- Secrets NOT visible in `docker inspect`
-- Not in container environment variables
-- Restricted permissions (400, root only)
-- Not exposed in process listings
-- Not inherited by child processes
+`docker inspect` shows the mount details. The secret contents are read from files by the initialization scripts.
 
 **Secrets used:**
 - `mysql_root_password` (MariaDB)
@@ -710,11 +690,12 @@ fi
 - `wp_admin_user`, `wp_admin_pass` (WordPress)
 - `wordpress_user`, `wordpress_user_password` (WordPress)
 - `ftp_user`, `ftp_pass` (FTP)
+- `portainer_admin_pass` (Portainer)
 
 ### 4. Portainer - Docker Management Interface
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - Portainer CE binary downloaded from GitHub
 - Ports: 9443 (HTTPS), 8000 (edge agent)
 - Mounts Docker socket for container management
@@ -756,7 +737,7 @@ volumes:
 ### 5. FTP Server - File Transfer
 
 **Implementation:**
-- Base image: debian:bullseye-slim
+- Base image: debian:bookworm-slim
 - vsftpd (Very Secure FTP Daemon)
 - Ports: 21 (control), 21100-21110 (passive data)
 - Mounts WordPress volume
