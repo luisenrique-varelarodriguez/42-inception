@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -eo pipefail
 
 domain=$1
 cert_dir=$2
@@ -13,10 +13,22 @@ case "$domain" in
         ;;
 esac
 
-if [ -f "$cert" ] && [ -f "$key" ] && \
-    openssl x509 -in "$cert" -noout -checkend 0 >/dev/null 2>&1 && \
-    openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null | \
-        tr ',' '\n' | sed 's/^[[:space:]]*//' | grep -Fxq "DNS:$domain"; then
+certificate_is_usable() {
+    local names cert_public_key key_public_key
+
+    [ -f "$cert" ] && [ -f "$key" ] || return 1
+    openssl x509 -in "$cert" -noout -checkend 0 >/dev/null 2>&1 || return 1
+    names=$(openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null | \
+        tr ',' '\n' | sed 's/^[[:space:]]*//') || return 1
+    grep -Fxiq "DNS:$domain" <<< "$names" || return 1
+    grep -Fxiq "DNS:www.$domain" <<< "$names" || return 1
+
+    cert_public_key=$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null) || return 1
+    key_public_key=$(openssl pkey -in "$key" -passin pass: -pubout 2>/dev/null) || return 1
+    [ "$cert_public_key" = "$key_public_key" ]
+}
+
+if certificate_is_usable; then
     exit 0
 fi
 
