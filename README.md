@@ -103,16 +103,19 @@ make stop   # Stop services
 make restart # Restart services
 make logs   # View logs
 make ps     # Show container status
-make clean  # Clean data directories
-make fclean # Remove everything (containers, images, volumes)
-make destroy # Nuclear option: remove ALL Docker resources
+make clean  # Remove project containers, volumes, and data directories
+make fclean # Also remove project images
+make destroy # Same as make fclean
 ```
+
+`make clean` and `make fclean` delete this project's persistent data. Use `make down` to stop the stack and keep its data. On Linux, cleanup may prompt for `sudo` if container ownership prevents deletion.
 
 ### Docker Compose Commands
 
 ```bash
 make cert
-mkdir -p "$HOME/data/mariadb" "$HOME/data/wordpress" "$HOME/data/portainer"
+data_dir="${INCEPTION_DATA_DIR:-$HOME/data}"
+mkdir -p "$data_dir/mariadb" "$data_dir/wordpress" "$data_dir/portainer"
 docker compose -f srcs/docker-compose.yml up -d --build
 docker compose -f srcs/docker-compose.yml down
 docker compose -f srcs/docker-compose.yml logs -f
@@ -275,6 +278,8 @@ Data persists in bind mounts:
 - `~/data/wordpress` → WordPress files
 - `~/data/portainer` → Portainer configuration
 
+To use a different data root, export `INCEPTION_DATA_DIR` as an absolute directory before starting or cleaning the project.
+
 ### Network
 - Bridge network named `inception`
 - Services communicate via service names
@@ -299,17 +304,10 @@ sudo lsof -i :443  # Find process using the port
 docker compose -f srcs/docker-compose.yml logs -f [service_name]
 ```
 
-### Reset Everything
+### Reset the Project's Data and Images
 ```bash
 make fclean
-rm -rf ~/data/mariadb ~/data/wordpress
 make
-```
-
-### Permission Issues
-```bash
-mkdir -p ~/data/mariadb ~/data/wordpress
-chmod -R 755 ~/data
 ```
 
 ## 📚 Resources

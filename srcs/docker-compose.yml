@@ -164,19 +164,19 @@ volumes:
     driver_opts:
       type: none
       o: bind
-      device: ${HOME}/data/mariadb
+      device: ${INCEPTION_DATA_DIR:-${HOME}/data}/mariadb
   wordpress:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: ${HOME}/data/wordpress
+      device: ${INCEPTION_DATA_DIR:-${HOME}/data}/wordpress
   portainer:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: ${HOME}/data/portainer
+      device: ${INCEPTION_DATA_DIR:-${HOME}/data}/portainer
 
 networks:
   inception:

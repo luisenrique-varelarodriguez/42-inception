@@ -67,9 +67,9 @@ make stop      # Stop containers (keep them)
 make restart   # Restart all services
 make logs      # Follow logs from all services
 make ps        # Show container status
-make clean     # Remove data directories content
-make fclean    # Remove containers, images, volumes, and data
-make destroy   # Nuclear option: remove ALL Docker resources
+make clean     # Remove project containers, volumes, and data directories
+make fclean    # Also remove project images
+make destroy   # Same as make fclean
 ```
 
 ### Using Docker Compose Directly
@@ -77,7 +77,8 @@ make destroy   # Nuclear option: remove ALL Docker resources
 ```bash
 # Prepare the certificate and data directories, then build and start
 make cert
-mkdir -p "$HOME/data/mariadb" "$HOME/data/wordpress" "$HOME/data/portainer"
+data_dir="${INCEPTION_DATA_DIR:-$HOME/data}"
+mkdir -p "$data_dir/mariadb" "$data_dir/wordpress" "$data_dir/portainer"
 docker compose -f srcs/docker-compose.yml up -d --build
 
 # Stop and remove
@@ -199,8 +200,9 @@ tar -czf mariadb-backup-$(date +%Y%m%d).tar.gz -C ~/data mariadb
 # Stop services first
 make down
 
-# Remove old data
-rm -rf ~/data/wordpress/* ~/data/mariadb/*
+# Move the current data aside
+backup_dir=$(mktemp -d "$HOME/data/before-restore.XXXXXX")
+mv "$HOME/data/wordpress" "$HOME/data/mariadb" "$backup_dir/"
 
 # Extract backup
 tar -xzf wordpress-backup-YYYYMMDD.tar.gz -C ~/data
@@ -212,12 +214,14 @@ make
 
 **Clean volumes:**
 ```bash
-# Clean content but keep directories
+# Delete project volumes and their backing directories
 make clean
 
-# Remove everything
+# Also remove project images
 make fclean
 ```
+
+Make and Compose use `~/data` by default. Export an absolute `INCEPTION_DATA_DIR` to use a separate data root. Keep the same setting when starting and cleaning the project. Build and cleanup use its `mariadb`, `wordpress`, and `portainer` directories. Cleanup can use `sudo` on Linux if container ownership prevents deleting those directories.
 
 ## 🗄️ Data Persistence
 
@@ -253,13 +257,8 @@ make fclean
 ### Forcing Re-initialization
 
 ```bash
-# Stop services
-make down
-
-# Remove data
+# Stop the project and remove its persistent data
 make clean
-# or manually:
-rm -rf ~/data/mariadb/* ~/data/wordpress/*
 
 # Restart (will re-initialize)
 make
@@ -572,7 +571,7 @@ docker compose -f srcs/docker-compose.yml logs -f nginx
 ### Clean Rebuild
 
 ```bash
-# Remove everything
+# Remove project data, containers, and images
 make fclean
 
 # Rebuild from scratch

@@ -298,8 +298,7 @@ docker compose -f srcs/docker-compose.yml logs [service_name]
 # Try restarting
 docker compose -f srcs/docker-compose.yml restart [service_name]
 
-# If persistent, rebuild
-make fclean
+# If persistent, rebuild with the existing data
 make
 ```
 
@@ -309,12 +308,7 @@ Use the password reset link on the WordPress login page if email delivery is con
 
 ### Permission Denied Errors
 
-**Solution:**
-```bash
-# Ensure data directories exist with correct permissions
-mkdir -p ~/data/mariadb ~/data/wordpress
-chmod -R 755 ~/data/
-```
+Check that your account can create directories under the configured data root. On Linux, `make clean` and `make fclean` can prompt for `sudo` to delete project files owned by container users.
 
 ## 📋 Quick Reference
 
@@ -326,8 +320,9 @@ chmod -R 755 ~/data/
 | `make restart` | Restart all services |
 | `make logs` | View logs (follow mode) |
 | `make ps` | Show service status |
-| `make clean` | Remove data (keeps images) |
-| `make fclean` | Remove everything |
+| `make clean` | Remove project containers, volumes, and data directories, keeping images |
+| `make fclean` | Also remove project images |
+| `make destroy` | Same as `make fclean` |
 
 | URL | Purpose |
 |-----|---------|

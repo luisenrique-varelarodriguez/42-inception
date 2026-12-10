@@ -4,15 +4,17 @@
 
 COMPOSE_FILE = ./srcs/docker-compose.yml
 COMPOSE = docker compose -f "$(COMPOSE_FILE)"
-DATA_DIR = $(HOME)/data
+export INCEPTION_DATA_DIR ?= $(or $(DATA_DIR),$(HOME)/data)
+DATA_PATHS = "$$INCEPTION_DATA_DIR/mariadb" "$$INCEPTION_DATA_DIR/wordpress" "$$INCEPTION_DATA_DIR/portainer"
+REMOVE_DATA = rm -rf -- $(DATA_PATHS) || sudo rm -rf -- $(DATA_PATHS)
 SSL_DIR = ./srcs/ssl
 
-.PHONY: all up cert down stop restart clean fclean destroy logs ps
+.PHONY: all up cert down stop restart clean fclean destroy logs ps check-data-dir
 
 all: up
 
-up: cert
-	@mkdir -p $(DATA_DIR)/mariadb $(DATA_DIR)/wordpress $(DATA_DIR)/portainer
+up: check-data-dir cert
+	@mkdir -p -- $(DATA_PATHS)
 	@$(COMPOSE) up -d --build
 
 cert:
@@ -22,34 +24,33 @@ cert:
 		bash ./srcs/requirements/nginx/tools/generate-certificate.sh "$$domain" "$(SSL_DIR)"
 
 down:
-	@docker compose -f $(COMPOSE_FILE) down
+	@$(COMPOSE) down
 
 stop:
-	@docker compose -f $(COMPOSE_FILE) stop
+	@$(COMPOSE) stop
 
 restart:
-	@docker compose -f $(COMPOSE_FILE) restart
+	@$(COMPOSE) restart
 
 logs:
-	@docker compose -f $(COMPOSE_FILE) logs -f
+	@$(COMPOSE) logs -f
 
 ps:
-	@docker compose -f $(COMPOSE_FILE) ps
+	@$(COMPOSE) ps
 
-clean: down
-	@rm -rf $(DATA_DIR)/mariadb/* $(DATA_DIR)/wordpress/* $(DATA_DIR)/portainer/*
+clean: check-data-dir
+	@$(COMPOSE) down --volumes
+	@$(REMOVE_DATA)
 
-fclean: down
-	@docker compose -f $(COMPOSE_FILE) down -v --rmi all
-	@rm -rf $(DATA_DIR)
-	@echo "✅ Cleaned: containers, images and data"
+fclean: check-data-dir
+	@$(COMPOSE) down --volumes --rmi local
+	@$(REMOVE_DATA)
 
-destroy:
-	@echo "⚠️  Removing ALL Docker resources..."
-	-@docker stop $$(docker ps -qa) 2>/dev/null || true
-	-@docker rm $$(docker ps -qa) 2>/dev/null || true
-	-@docker rmi -f $$(docker images -qa) 2>/dev/null || true
-	-@docker volume rm $$(docker volume ls -q) 2>/dev/null || true
-	-@docker network rm $$(docker network ls -q) 2>/dev/null || true
-	@rm -rf $(DATA_DIR)
-	@echo "✅ All Docker resources have been removed."
+destroy: fclean
+
+check-data-dir:
+	@case "$$INCEPTION_DATA_DIR/" in \
+		*/./*|*/../*) echo "Use an absolute INCEPTION_DATA_DIR path without . or .. segments." >&2; exit 1 ;; \
+		/*[!/]*/) ;; \
+		*) echo "Set INCEPTION_DATA_DIR to an absolute directory below / (default: ~/data)." >&2; exit 1 ;; \
+	esac
