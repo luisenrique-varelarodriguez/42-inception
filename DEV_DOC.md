@@ -31,7 +31,7 @@ openssl version
    cd inception
    ```
 
-2. Set `DOMAIN_NAME`, `LOGIN`, and `WORDPRESS_USER_EMAIL` in `srcs/.env`. Follow the commands to create the Compose settings and all nine credential files in the [README quick start](README.md#installation).
+2. Set `DOMAIN_NAME`, `LOGIN`, and `WORDPRESS_USER_EMAIL` in `srcs/.env`. Follow the commands to create the Compose settings and all ten credential files in the [README quick start](README.md#installation).
 3. Map `DOMAIN_NAME` to the Docker host's IP address in `/etc/hosts` on the machine that will open the site.
 4. Validate the Compose configuration from the repository root.
 
