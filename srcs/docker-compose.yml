@@ -50,7 +50,7 @@ services:
       - wordpress_user_password
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pidof php-fpm8.2 || exit 1"]
+      test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/9000"]
       interval: 10s
       timeout: 5s
       retries: 5

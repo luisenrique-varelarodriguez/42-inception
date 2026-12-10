@@ -24,7 +24,7 @@ The infrastructure provides mandatory and bonus services:
   - Two user accounts (admin + author)
   - Automated setup and configuration
   - Persistent data storage
-  - Redis object caching enabled
+  - Redis object caching when Redis is available during first setup
 
 ### 3. MariaDB Database
 - **Purpose:** Relational database

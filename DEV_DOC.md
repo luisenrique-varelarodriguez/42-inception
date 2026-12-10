@@ -240,16 +240,15 @@ make fclean
 **First Start:**
 1. Directories are empty
 2. MariaDB initializes database
-3. WordPress downloads core files
-4. WordPress configures wp-config.php
-5. WordPress installs with provided credentials
+3. WordPress copies missing core files from the image and creates `wp-config.php` if needed
+4. WordPress waits for MariaDB to accept queries with the configured database credentials
+5. WordPress installs and creates the configured accounts
 6. Marker files created
 
 **Subsequent Starts:**
-1. Marker files detected
-2. Initialization skipped
-3. Services start with existing data
-4. Data remains consistent
+1. MariaDB starts with its existing data
+2. WordPress waits for MariaDB and checks for the installed site
+3. WordPress starts PHP-FPM with its existing files and accounts
 
 ### Forcing Re-initialization
 
@@ -274,7 +273,7 @@ make
 mariadb (starts first)
   └── healthcheck: mysqladmin ping
        └── wordpress (starts when MariaDB is healthy)
-            └── healthcheck: pidof php-fpm8.2
+            └── healthcheck: PHP-FPM accepts connections on TCP port 9000
                  └── nginx (starts when WordPress is healthy)
                       └── healthcheck: curl https://localhost
 ```
@@ -385,8 +384,8 @@ docker exec nginx nginx -s reload
 ### Test WordPress PHP
 
 ```bash
-# Check PHP-FPM process
-docker exec wordpress pidof php-fpm8.2
+# Check that PHP-FPM accepts connections
+docker exec wordpress bash -c ': </dev/tcp/127.0.0.1/9000'
 
 # Test PHP
 docker exec wordpress php -v
@@ -485,7 +484,7 @@ start_period: 30s
 
 **WordPress:**
 ```bash
-test: ["CMD-SHELL", "pidof php-fpm8.2 || exit 1"]
+test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/9000"]
 interval: 10s
 timeout: 5s
 retries: 5
@@ -640,7 +639,7 @@ make ps
 ```
 
 **WordPress integration:**
-- Plugin installed automatically in WordPress script
+- WordPress sets up the plugin during first initialization if Redis is reachable
 - Config set: WP_REDIS_HOST=redis, WP_REDIS_PORT=6379
 - Enabled with: wp redis enable
 

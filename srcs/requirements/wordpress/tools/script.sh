@@ -35,72 +35,79 @@ if [ -z "$MYSQL_DATABASE" ] || [ -z "$MYSQL_USER" ] || \
 fi
 
 WP_DIR="/var/www/html"
-# Marker file to track if WordPress is already installed (prevents re-installation on restart)
 MARKER="$WP_DIR/.initialized"
+wp_cli=(wp --allow-root --skip-plugins --skip-themes)
 
 mkdir -p "$WP_DIR" /run/php
-
-# Give MariaDB time to fully start
-sleep 15
-
-# Download WP-CLI if not present
-if [ ! -f /usr/local/bin/wp ]; then
-    curl -sS -o /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
-    chmod +x /usr/local/bin/wp
-fi
-
 cd "$WP_DIR"
 
-# Check if WordPress is already installed
-if [ -f "$MARKER" ] && wp core is-installed --allow-root 2>/dev/null; then
-    echo "WordPress already installed"
-else
-    # Clean and download WordPress
-    rm -rf "$WP_DIR"/*
-    wp core download --allow-root
-    
-    # Create wp-config
-    wp config create \
+if [ ! -f wp-config.php ]; then
+    if [ -f "$MARKER" ]; then
+        echo "Error: wp-config.php is missing from the initialized WordPress volume" >&2
+        exit 1
+    fi
+
+    # Fill in missing core files without replacing files left by an earlier start.
+    cp -an /usr/src/wordpress/. .
+    "${wp_cli[@]}" config create \
         --dbname="$MYSQL_DATABASE" \
         --dbuser="$MYSQL_USER" \
         --dbpass="$MYSQL_USER_PASSWORD" \
         --dbhost="$DB_HOST" \
-        --allow-root
-    
-    # Wait for database
-    until wp db check --allow-root 2>/dev/null; do
-        sleep 3
-    done
-    
-    # Install WordPress
-    wp core install \
+        --skip-check
+fi
+
+echo "Waiting for MariaDB to accept WordPress connections..."
+for attempt in {1..20}; do
+    if "${wp_cli[@]}" db query 'SELECT 1' --connect-timeout=3 >/dev/null 2>&1; then
+        break
+    fi
+    if [ "$attempt" -eq 20 ]; then
+        echo "Error: MariaDB is unavailable to WordPress" >&2
+        exit 1
+    fi
+    sleep 3
+done
+
+enable_redis_cache() {
+    if ! "${wp_cli[@]}" plugin is-installed redis-cache; then
+        "${wp_cli[@]}" plugin install redis-cache || return
+    fi
+    "${wp_cli[@]}" config set WP_REDIS_HOST redis && \
+    "${wp_cli[@]}" config set WP_REDIS_PORT 6379 --raw && \
+    "${wp_cli[@]}" plugin activate redis-cache && \
+    wp redis enable --allow-root
+}
+
+if [ -f "$MARKER" ]; then
+    if ! "${wp_cli[@]}" core is-installed; then
+        echo "Error: WordPress could not find its installation in the configured database" >&2
+        exit 1
+    fi
+else
+    "${wp_cli[@]}" core install \
         --url="https://$DOMAIN_NAME" \
         --title="${PROJECT:-Inception}" \
         --admin_user="$WP_ADMIN_USER" \
         --admin_password="$WP_ADMIN_PASS" \
         --admin_email="${LOGIN:-admin}@inception.com" \
-        --skip-email \
-        --allow-root
-    
-    # Create additional user if specified
-    if [ -n "$WORDPRESS_USER" ] && [ -n "$WORDPRESS_USER_EMAIL" ] && [ -n "$WORDPRESS_USER_PASSWORD" ]; then
-        wp user create "$WORDPRESS_USER" "$WORDPRESS_USER_EMAIL" \
+        --skip-email
+
+    if [ -n "$WORDPRESS_USER" ] && [ -n "$WORDPRESS_USER_EMAIL" ] && [ -n "$WORDPRESS_USER_PASSWORD" ] && \
+        ! "${wp_cli[@]}" user get "$WORDPRESS_USER" --field=ID >/dev/null 2>&1; then
+        "${wp_cli[@]}" user create "$WORDPRESS_USER" "$WORDPRESS_USER_EMAIL" \
             --user_pass="$WORDPRESS_USER_PASSWORD" \
-            --role=author \
-            --allow-root 2>/dev/null || true
+            --role=author
     fi
-    
-    # Install and activate Redis Object Cache plugin
-    wp plugin install redis-cache --activate --allow-root
-    wp config set WP_REDIS_HOST redis --allow-root
-    wp config set WP_REDIS_PORT 6379 --raw --allow-root
-    wp redis enable --allow-root
-    
+
+    if php -r 'exit(@fsockopen("redis", 6379, $error, $message, 2) === false ? 1 : 0);' && \
+        ! enable_redis_cache; then
+        echo "Warning: Redis object cache setup failed" >&2
+    fi
+
     touch "$MARKER"
 fi
 
-# Configure PHP-FPM
-sed -i 's/^listen = .*/listen = 9000/' /etc/php/8.2/fpm/pool.d/www.conf
 chown -R www-data:www-data "$WP_DIR"
 
 exec /usr/sbin/php-fpm8.2 -F
