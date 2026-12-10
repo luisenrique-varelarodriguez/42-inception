@@ -515,6 +515,8 @@ docker inspect mariadb --format='{{json .State.Health}}' | jq .
 
 ## 🧪 Testing
 
+Run `bash tests/smoke.sh` to test the mandatory stack in a disposable AMD64 Compose project. The script builds clean images, verifies HTTPS and both logins, and checks database recovery and persistence. GitHub Actions runs the same script on Ubuntu 24.04.
+
 ### Manual Testing Checklist
 
 - [ ] All containers start and reach healthy state
